@@ -87,7 +87,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   veylanNightBackdrop: {fileID: 21300000, guid: 713f12e51ed74579a08f327601b1cf1e, type: 3}
   emberOrbMark: {fileID: 21300000, guid: 25f0e44fd3f24cbeab233ced326ff090, type: 3}
-  miyaPortrait: {fileID: 21300000, guid: 8a0d260c0cc44cda898d03de01bcfd31, type: 3}
-  liaraPortrait: {fileID: 21300000, guid: 9a2b340c1ab841a4af2af8ecb15c8a12, type: 3}
-  astraPortrait: {fileID: 21300000, guid: 7d1d5e3417bc4b5a972b91663f03c1c1, type: 3}
-  leraPortrait: {fileID: 21300000, guid: b144acd3a86a43dfa8df4284d6d0f9b3, type: 3}
+  content: {fileID: 11400000, guid: 18fd2c5227864fbc8cad3889de05ef91, type: 2}

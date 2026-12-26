@@ -1,243 +1,280 @@
-// Arcane Afterglow — portable Unity state machine for discovery, reciprocal signals, independent chats, affection, XP, and skills.
-
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using SmartphoneNovella.Data;
+using UnityEngine;
 
 namespace SmartphoneNovella.Runtime
 {
     public enum ChatStatus { Idle, Waiting, Typing }
-    public enum NotificationKind { Message, Match, Request, Level }
 
     [Serializable]
     public sealed class PlayerState
     {
-        public string name;
-        public string email;
-        public string password;
-        public string about;
-        public string portraitId = "alex";
-        public int level = 1;
+        public string name = "";
+        public string about = "";
+        public string portraitId = "✦";
+        public string intention = "";
+        public List<string> interests = new List<string>();
         public int xp;
-        public int skillPoints;
+        public int skillPoints = 1;
         public int likes;
         public int matches;
         public int messagesSent;
-        public int events;
-        public Dictionary<SkillId, int> skills = Enum.GetValues(typeof(SkillId)).Cast<SkillId>().ToDictionary(skill => skill, _ => 1);
-    }
-
-    [Serializable]
-    public sealed class MessengerSettings
-    {
-        public bool music = true;
-        public bool sfx = true;
-        public bool notifications = true;
+        public int[] skills = { 1, 1, 1, 1, 1 };
+        public int Level => xp / 30 + 1;
     }
 
     [Serializable]
     public sealed class ChatMessage
     {
-        public string id;
-        public string sender;
+        public bool outgoing;
         public string body;
         public MessageKind kind;
-        public DateTime createdAt;
+        public int mediaIndex;
     }
 
     [Serializable]
     public sealed class ChatState
     {
-        public string id;
         public string girlId;
         public List<ChatMessage> messages = new List<ChatMessage>();
-        public int unreadCount;
-        public ChatStatus status;
-        public int affection = 12;
-        public DateTime lastActivity;
-        public float typingAt = -1f;
-        public float responseAt = -1f;
-    }
-
-    public readonly struct NotificationItem
-    {
-        public readonly string title;
-        public readonly string detail;
-        public readonly NotificationKind kind;
-        public NotificationItem(string title, string detail, NotificationKind kind) { this.title = title; this.detail = detail; this.kind = kind; }
+        public bool unread;
+        public int affinity;
+        public int chapter;
+        public int pendingChoice = -1;
+        [NonSerialized] public ChatStatus status;
+        [NonSerialized] public float responseAt;
     }
 
     public sealed class MessengerSession
     {
+        public const int ChapterCount = 5;
+
+        [Serializable]
+        private sealed class SaveData
+        {
+            public PlayerState player = new PlayerState();
+            public List<string> liked = new List<string>();
+            public List<string> passed = new List<string>();
+            public List<string> incoming = new List<string>();
+            public List<string> declined = new List<string>();
+            public List<ChatState> chats = new List<ChatState>();
+            public bool alerts = true;
+            public bool sound = true;
+        }
+
         private readonly MessengerContentLibrary content;
-        private readonly List<string> liked = new List<string>();
-        private readonly List<string> disliked = new List<string>();
-        private readonly List<string> matched = new List<string>();
-        private readonly Dictionary<string, float> pendingSignals = new Dictionary<string, float>();
-        private readonly List<NotificationItem> notifications = new List<NotificationItem>();
+        private SaveData state;
+        private readonly Dictionary<string, float> signals = new Dictionary<string, float>();
 
-        public PlayerState Player { get; private set; } = new PlayerState();
-        public MessengerSettings Settings { get; private set; } = new MessengerSettings();
-        public List<ChatState> Chats { get; } = new List<ChatState>();
-        public bool ProfileCreated { get; private set; }
-        public string IncomingLikeId { get; private set; }
-        public string MatchedGirlId { get; private set; }
-        public IReadOnlyList<NotificationItem> Notifications => notifications;
-        public IEnumerable<CharacterDefinition> DiscoverCandidates => content.characters.Where(character => !liked.Contains(character.id) && !disliked.Contains(character.id) && !matched.Contains(character.id));
+        public PlayerState Player => state.player;
+        public IReadOnlyList<ChatState> Chats => state.chats;
+        public IReadOnlyList<string> Incoming => state.incoming;
+        public IEnumerable<string> SentLikes => state.liked.Where(id => IsAvailable(id) && !state.incoming.Contains(id));
+        public bool IsWaitingForLike(string id) => signals.ContainsKey(id);
+        public bool LikedByPlayer(string id) => state.liked.Contains(id);
+        public bool Alerts { get => state.alerts; set => state.alerts = value; }
+        public bool Sound { get => state.sound; set => state.sound = value; }
+        public bool HasProfile => !string.IsNullOrWhiteSpace(Player.name);
+        public IEnumerable<CharacterDefinition> Discover => content.characters.Where(girl =>
+            IsAvailable(girl.id) && !state.liked.Contains(girl.id) && !state.passed.Contains(girl.id));
 
-        public MessengerSession(MessengerContentLibrary content)
+        public MessengerSession(MessengerContentLibrary content, string json, float now)
         {
-            this.content = content ?? throw new ArgumentNullException(nameof(content));
-        }
-
-        public void CompleteOnboarding(string name, string email, string password, string about, string portraitId)
-        {
-            Player.name = name;
-            Player.email = email;
-            Player.password = password;
-            Player.about = about;
-            Player.portraitId = portraitId;
-            ProfileCreated = true;
-        }
-
-        public void StartDemo()
-        {
-            CompleteOnboarding("Alex", "alex@veyla.demo", "moon-arc-47", "Люблю путешествовать и искать что-то новое.", "alex");
-        }
-
-        public void Like(string characterId, float now)
-        {
-            CharacterDefinition character = content.FindCharacter(characterId);
-            if (character == null || liked.Contains(characterId) || disliked.Contains(characterId) || matched.Contains(characterId)) return;
-            liked.Add(characterId);
-            Player.likes++;
-            GrantXp(2);
-            if (character.reciprocal) pendingSignals[characterId] = now + 1.4f;
-        }
-
-        public void Dislike(string characterId)
-        {
-            if (!disliked.Contains(characterId)) disliked.Add(characterId);
-        }
-
-        public void AcceptIncoming()
-        {
-            if (string.IsNullOrWhiteSpace(IncomingLikeId)) return;
-            CharacterDefinition character = content.FindCharacter(IncomingLikeId);
-            string girlId = IncomingLikeId;
-            if (!matched.Contains(girlId)) matched.Add(girlId);
-            if (Chats.All(chat => chat.girlId != girlId))
+            this.content = content;
+            try { state = string.IsNullOrEmpty(json) ? new SaveData() : JsonUtility.FromJson<SaveData>(json); }
+            catch (ArgumentException) { state = new SaveData(); }
+            state ??= new SaveData();
+            foreach (ChatState chat in Chats.Where(chat => chat.pendingChoice >= 0))
             {
-                Chats.Insert(0, new ChatState
-                {
-                    id = $"chat-{girlId}",
-                    girlId = girlId,
-                    unreadCount = 1,
-                    lastActivity = DateTime.UtcNow,
-                    messages = new List<ChatMessage>
-                    {
-                        new ChatMessage { id = $"opener-{girlId}", sender = "npc", body = character.opener, kind = MessageKind.Text, createdAt = DateTime.UtcNow }
-                    }
-                });
+                chat.status = ChatStatus.Waiting;
+                chat.responseAt = now + .85f;
             }
-            Player.matches++;
-            GrantXp(10);
-            MatchedGirlId = girlId;
-            IncomingLikeId = null;
-            Notify("Взаимная симпатия", $"Теперь вы и {character.displayName} можете общаться.", NotificationKind.Match);
+            ScheduleSignals(now);
         }
 
-        public void DeclineIncoming()
+        public string Save() => JsonUtility.ToJson(state);
+
+        public void SetProfile(string name, string about, string intention, IEnumerable<string> interests, string emblem, float now)
         {
-            if (!string.IsNullOrWhiteSpace(IncomingLikeId)) Dislike(IncomingLikeId);
-            IncomingLikeId = null;
+            Player.name = name.Trim();
+            Player.about = about.Trim();
+            Player.intention = intention;
+            Player.interests = interests.ToList();
+            Player.portraitId = emblem;
+            foreach (string id in state.incoming.Where(id => !state.liked.Contains(id) && Compatibility(id) < 70).ToArray())
+                state.incoming.Remove(id);
+            ScheduleSignals(now);
         }
 
-        public void OpenChat(string chatId)
+        public int Compatibility(string id)
         {
-            ChatState chat = Chats.FirstOrDefault(item => item.id == chatId);
-            if (chat != null) chat.unreadCount = 0;
+            StoryRoute route = StoryRoutes.Get(id);
+            if (route == null) return 0;
+            int common = Player.interests.Count(interest => route.interests.Contains(interest));
+            return 25 + common * 20 + (Player.intention == route.intention ? 20 : 0) + (Player.about.Length >= 18 ? 15 : 0);
         }
 
-        public bool TrySendReply(string chatId, ReplyDefinition reply, float now)
-        {
-            ChatState chat = Chats.FirstOrDefault(item => item.id == chatId);
-            if (chat == null || chat.status != ChatStatus.Idle || !CanUse(reply)) return false;
-            chat.messages.Add(new ChatMessage { id = $"you-{Guid.NewGuid():N}", sender = "player", body = reply.body, kind = MessageKind.Text, createdAt = DateTime.UtcNow });
-            chat.affection = Math.Max(0, Math.Min(100, chat.affection + reply.affection));
-            chat.status = ChatStatus.Waiting;
-            chat.typingAt = now + 1.2f;
-            chat.responseAt = now + 3.5f;
-            chat.lastActivity = DateTime.UtcNow;
-            Player.messagesSent++;
-            GrantXp(reply.xp + 3);
-            return true;
-        }
+        public int Skill(SkillId skill) => Player.skills[(int)skill];
 
-        public bool UpgradeSkill(SkillId skill)
+        public bool Upgrade(SkillId skill)
         {
-            if (Player.skillPoints < 1 || Player.skills[skill] >= 3) return false;
+            if (Player.skillPoints <= 0 || Skill(skill) >= 3) return false;
             Player.skillPoints--;
-            Player.skills[skill]++;
+            Player.skills[(int)skill]++;
             return true;
         }
 
-        public void SetSettings(MessengerSettings settings) => Settings = settings ?? new MessengerSettings();
-
-        public void Tick(float now, string activeChatId)
+        public void Like(string id, float now)
         {
-            KeyValuePair<string, float> dueSignal = pendingSignals.FirstOrDefault(pair => pair.Value <= now);
-            if (!string.IsNullOrWhiteSpace(dueSignal.Key) && string.IsNullOrWhiteSpace(IncomingLikeId))
+            if (!Discover.Any(girl => girl.id == id) || state.incoming.Contains(id)) return;
+            if (state.liked.AddUnique(id))
             {
-                string girlId = dueSignal.Key;
-                pendingSignals.Remove(girlId);
-                IncomingLikeId = girlId;
-                Player.events++;
-                GrantXp(10);
-                CharacterDefinition girl = content.FindCharacter(girlId);
-                Notify("Новый запрос", $"{girl.displayName} поставила вам знак.", NotificationKind.Request);
+                Player.likes++;
+                GrantXp(3);
+            }
+            ScheduleSignals(now);
+        }
+
+        public void Pass(string id)
+        {
+            if (Discover.Any(girl => girl.id == id))
+            {
+                state.passed.AddUnique(id);
+                signals.Remove(id);
+            }
+        }
+
+        public void Revisit(float now)
+        {
+            state.passed.Clear();
+            ScheduleSignals(now);
+        }
+
+        public ChatState Accept(string id)
+        {
+            if (!state.incoming.Remove(id)) return null;
+            if (!state.liked.Contains(id))
+            {
+                state.liked.Add(id);
+                Player.likes++;
             }
 
+            var chat = new ChatState { girlId = id, affinity = 8 + Compatibility(id) / 5, unread = true };
+            chat.messages.Add(new ChatMessage { body = content.FindCharacter(id).opener });
+            state.chats.Insert(0, chat);
+            Player.matches++;
+            GrantXp(12);
+            return chat;
+        }
+
+        public void Decline(string id)
+        {
+            if (state.incoming.Remove(id)) state.declined.AddUnique(id);
+        }
+
+        public string LockedReason(ChatState chat, StoryChoice choice)
+        {
+            var requirement = choice.skill != null && Skill(choice.skill.Value) < choice.rank
+                ? $"{SkillLabels.Name(choice.skill.Value)} {choice.rank}"
+                : "";
+            if (chat.affinity < choice.affinity)
+                requirement += (requirement.Length == 0 ? "" : " · ") + $"близость {choice.affinity}";
+            return requirement;
+        }
+
+        public bool Send(ChatState chat, int index, float now)
+        {
+            if (chat == null || chat.status != ChatStatus.Idle || chat.chapter >= ChapterCount) return false;
+            StoryChoice[] choices = StoryRoutes.Get(chat.girlId).chapters[chat.chapter].choices;
+            if (index < 0 || index >= choices.Length) return false;
+            StoryChoice choice = choices[index];
+            if (LockedReason(chat, choice).Length != 0) return false;
+            chat.pendingChoice = index;
+            chat.status = ChatStatus.Waiting;
+            chat.responseAt = now + 2.15f;
+            chat.affinity = Mathf.Clamp(chat.affinity + choice.gain + Skill(SkillId.Empathy) - 1, 0, 100);
+            chat.messages.Add(new ChatMessage { outgoing = true, body = choice.line, kind = choice.media, mediaIndex = index });
+            Player.messagesSent++;
+            GrantXp(15);
+            return true;
+        }
+
+        public bool Tick(float now, string activeChat, out string latest)
+        {
+            bool changed = false;
+            latest = null;
+            foreach (string id in signals.Where(signal => signal.Value <= now).Select(signal => signal.Key).ToArray())
+            {
+                signals.Remove(id);
+                state.incoming.AddUnique(id);
+                latest = id;
+                changed = true;
+            }
             foreach (ChatState chat in Chats)
             {
-                if (chat.status == ChatStatus.Waiting && chat.typingAt <= now) chat.status = ChatStatus.Typing;
-                if (chat.status != ChatStatus.Typing || chat.responseAt > now) continue;
-                CharacterDefinition girl = content.FindCharacter(chat.girlId);
-                chat.messages.Add(new ChatMessage { id = $"npc-{Guid.NewGuid():N}", sender = "npc", body = girl.response, kind = girl.responseKind, createdAt = DateTime.UtcNow });
-                chat.status = ChatStatus.Idle;
-                chat.lastActivity = DateTime.UtcNow;
-                if (chat.id != activeChatId) chat.unreadCount++;
-                if (chat.id != activeChatId) Notify(girl.displayName, "Новое письмо ждёт в Письмах.", NotificationKind.Message);
+                if (chat.status == ChatStatus.Idle) continue;
+                if (now >= chat.responseAt)
+                {
+                    StoryRoute story = StoryRoutes.Get(chat.girlId);
+                    StoryChapter chapter = story.chapters[chat.chapter];
+                    StoryChoice choice = chapter.choices[chat.pendingChoice];
+                    string body = choice.answer;
+                    MessageKind media = chapter.incoming;
+                    if (chat.chapter == ChapterCount - 1 && chat.affinity < 58)
+                        body = story.quietEnding;
+                    chat.messages.Add(new ChatMessage { body = body, kind = media, mediaIndex = chat.pendingChoice });
+                    chat.chapter++;
+                    chat.unread = chat.girlId != activeChat;
+                    if (chat.unread) latest ??= chat.girlId;
+                    chat.status = ChatStatus.Idle;
+                    chat.pendingChoice = -1;
+                    if (chat.chapter == ChapterCount) GrantXp(16);
+                    changed = true;
+                }
+                else if (chat.status == ChatStatus.Waiting && now >= chat.responseAt - 1.15f)
+                {
+                    chat.status = ChatStatus.Typing;
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+
+        private bool IsAvailable(string id) => StoryRoutes.Get(id) != null &&
+            !state.declined.Contains(id) && Chats.All(chat => chat.girlId != id);
+
+        private void ScheduleSignals(float now)
+        {
+            if (!HasProfile) return;
+            var previous = new Dictionary<string, float>(signals);
+            signals.Clear();
+            int offset = 0;
+            foreach (CharacterDefinition girl in content.characters)
+            {
+                if (!IsAvailable(girl.id) || state.passed.Contains(girl.id) || state.incoming.Contains(girl.id)) continue;
+                int score = Compatibility(girl.id);
+                bool eligible = state.liked.Contains(girl.id) ? score >= 45 : score >= 70;
+                if (eligible) signals.Add(girl.id, previous.TryGetValue(girl.id, out float due) ? due : now + 1.8f + offset++ * 1.25f);
             }
         }
 
-        public void DismissNotification(int index)
-        {
-            if (index >= 0 && index < notifications.Count) notifications.RemoveAt(index);
-        }
-
-        public void Reset()
-        {
-            liked.Clear(); disliked.Clear(); matched.Clear(); pendingSignals.Clear(); notifications.Clear(); Chats.Clear();
-            Player = new PlayerState(); Settings = new MessengerSettings(); ProfileCreated = false; IncomingLikeId = null; MatchedGirlId = null;
-        }
-
-        private bool CanUse(ReplyDefinition reply) => !reply.requiresSkill || Player.skills[reply.requiredSkill] >= reply.requiredLevel;
         private void GrantXp(int amount)
         {
-            int oldLevel = Player.level;
+            int before = Player.Level;
             Player.xp += amount;
-            Player.level = Math.Min(4, Player.xp / 30 + 1);
-            if (Player.level <= oldLevel) return;
-            Player.skillPoints += Player.level - oldLevel;
-            Notify("Новый уровень", $"Получено очко навыка. Уровень {Player.level}.", NotificationKind.Level);
+            Player.skillPoints += Player.Level - before;
         }
-        private void Notify(string title, string detail, NotificationKind kind)
+    }
+
+    internal static class UniqueList
+    {
+        public static bool AddUnique(this List<string> items, string item)
         {
-            if (!Settings.notifications) return;
-            notifications.Insert(0, new NotificationItem(title, detail, kind));
-            if (notifications.Count > 3) notifications.RemoveAt(notifications.Count - 1);
+            if (items.Contains(item)) return false;
+            items.Add(item);
+            return true;
         }
     }
 }

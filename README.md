@@ -1,30 +1,23 @@
-# Fantasy Messenger — Unity Edition
+# Fantasy Messenger
 
-**Fantasy Messenger** is a Unity 6 mobile-first relationship RPG prototype. On a PC, the game is presented as a tactile handset centred in a nocturnal fantasy city; on a phone-shaped display, the interface expands to the full screen.
+Русскоязычная визуальная новелла о приложении для знакомств между мирами. В прологе четыре самостоятельные истории: Мия из Лунного лицея, Лиара из Эшвуда, Астра с Седьмого неба и Лера из Вейлана.
 
-| Area | Included Unity implementation |
-| --- | --- |
-| Presentation | Responsive uGUI canvas, desktop phone frame, city silhouette, ember-gold Arcane Afterglow material palette |
-| Core loop | Profile ritual, discovery cards, consequential signals, a mutual-match moment, messages, player replies, relationship value, XP, levels, skills, settings reset |
-| Interaction | Unity Input System UI event module and runtime-generated buttons; no external service, database, or network connection is required |
+## Запуск
 
-## Open and run
+Откройте проект в Unity версии из `ProjectSettings/ProjectVersion.txt`, затем запустите сцену `Assets/Scenes/FantasyMessenger.unity`. Окно Game в портретной ориентации показывает интерфейс на весь экран. При горизонтальном соотношении сторон он расположен на фоне ночного Вейлана.
 
-Open the repository with **Unity 6000.3.22f1**. The active build scene is `Assets/Scenes/FantasyMessenger.unity`. Press Play to run the demo; use the game-window aspect ratio to switch between the desktop handset presentation and phone-sized full-screen experience.
+## Как играть
 
-> The first implementation is deliberately code-driven: `FantasyMessengerBootstrap.cs` constructs the interface and game state at runtime. This keeps the migrated demo self-contained, eliminates missing copied web assets, and provides a clear starting point for splitting the UI into prefabs and ScriptableObject content later.
+1. Укажите имя, опишите себя и выберите цель знакомства и до двух интересов. Совпадения в анкете влияют на ответные лайки, на то, кто напишет первым, и на стартовую близость.
+2. Смотрите анкеты в «Откликах». Входящие и отправленные лайки, а также открытые чаты доступны в «Письмах». Если лайк остался без ответа, анкету можно обновить в «Досье».
+3. В каждой истории пять разговорных эпизодов. Обычная реплика всегда доступна. Особые ответы, голосовые, фотографии и видеокружки требуют нужного уровня навыка, а отправка медиа также требует близости.
+4. Улучшайте навыки в «Досье» за очки, полученные с новыми уровнями. Последний выбор и накопленная близость определяют, чем завершится пролог с героиней.
 
-## Structure
+Анкета, чаты, навыки и настройки сохраняются локально. Голосовые синтезированы на русском. Фотографии и видеокружки используют сюжетные материалы из игры. Для работы не нужны сеть, микрофон или камера.
 
-| Path | Purpose |
-| --- | --- |
-| `Assets/Scenes/FantasyMessenger.unity` | The enabled playable entry scene |
-| `Assets/Scripts/Runtime/FantasyMessengerBootstrap.cs` | UI creation, responsive handset geometry, demo state, and all current interactions |
-| `Assets/Scripts/Data/MessengerContentLibrary.cs` and `Assets/Scripts/Runtime/MessengerSession.cs` | Editable character, dialogue, skills, progression, settings, and asynchronous-chat model migrated into Unity-native code |
-| `Assets/Prefabs/UI/` | Editable Handset Shell, Discover Card, Chat Row, Reply Option, and Event Toast prefab modules |
-| `Assets/Art/` | Project-local ember mark, Veylan backdrop, and four original stained-glass character portrait assets |
-| `Docs/UNITY_SETUP.md` | Hand-off notes and a practical next implementation sequence |
+## Где менять контент
 
-## References
-
-[1] [Unity UI (uGUI) manual](https://docs.unity3d.com/Manual/UIToolkits.html)
+- `Assets/Data/FantasyMessengerContent.asset` хранит анкеты героинь, первые сообщения и список навыков.
+- `Assets/Scripts/Runtime/StoryRoutes.cs` содержит эпизоды, варианты ответов и требования.
+- `Assets/Scripts/Runtime/MessengerSession.cs` отвечает за состояние игры.
+- `Assets/Resources/WorldArt`, `Assets/Resources/Voice` и `Assets/Resources/Clips` содержат иллюстрации и вложения.

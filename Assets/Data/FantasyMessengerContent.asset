@@ -132,7 +132,7 @@ MonoBehaviour:
     palette: 3
     reciprocal: 0
     portrait: {fileID: 21300000, guid: b144acd3a86a43dfa8df4284d6d0f9b3, type: 3}
-    opener: ''
+    opener: Привет. Ты здесь из-за пропавшей улицы или всё-таки из-за меня?
     response: ''
     responseKind: 0
     replyOptions: []
